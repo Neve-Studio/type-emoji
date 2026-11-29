@@ -850,3 +850,24 @@ un parere legale].
 
 Niente da costruire: è una ricerca per una deck. Se servisse scaricare gli intervalli dei video per
 averli offline in aula, è un lavoro a parte da chiedere.
+
+## 8. La deck dopo il 29/11
+
+Simone ha stretto la mattina: teoria 9:30-10:03, il kit nel tool alle 10:15. La deck
+`d_4cd70445e88f` è passata da 95 a 77 slide (72 visibili); la copia di prima è `d_c347517bc26f`.
+
+1. **01 Pezzi + una regola = infinite varianti** (9:33, 12 slide): Changeable Gentlemen → Llull →
+   Würfelspiel (video) → Queneau → 24 → 2.304 → Nake → Nees (video) → Molnár (video). Tolti
+   Kircher, cadavre exquis, Mr. Potato Head, Calvino, Perec, Identikit e i video di Llull, Queneau e
+   Nake.
+2. **02 Lettere che si generano** (9:45, 12 slide visibili): Knuth, Beowolf, font variabili (con la
+   riga CSS), Levin, LeWitt, p5.js. Albers, Mohr, Parrish e i video dei font variabili e di LeWitt
+   sono nascosti, non tolti.
+3. **03 Dentro il generatore** (9:55, 5 slide): la vecchia 03 Emoji (Chernoff, Guzman, Emoji Kitchen,
+   CryptoPunks) è tolta, la storia delle emoji la fa Fabrizio il giorno 1. Al suo posto: livelli in
+   una tavola 1000 × 1000, Random e seme, regole con `allowed(c)`, export PNG/JSON/griglia.
+   Seme e regola sono provati sulla pagina pubblica col kit `?demo`: `randomSeed(7)` dà due volte le
+   stesse 100 combinazioni; con la regola stelle/triste, 1000 Random danno 137 occhi a stella e
+   nessuno con la bocca triste. Il seme nel tool non c'è: è una riga da aggiungere in `setup()`.
+4. **04-06**: invariate, tranne le note (tolto "il video parte muto": in Present ora partono con
+   l'audio, M per il muto) e il primo punto del Programma.
