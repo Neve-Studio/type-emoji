@@ -865,7 +865,7 @@ Simone ha stretto la mattina: teoria 9:30-10:03, il kit nel tool alle 10:15. La 
    sono nascosti, non tolti.
 3. **03 Dentro il generatore** (9:55, 5 slide): la vecchia 03 Emoji (Chernoff, Guzman, Emoji Kitchen,
    CryptoPunks) è tolta, la storia delle emoji la fa Fabrizio il giorno 1. Al suo posto: livelli in
-   una tavola 1000 × 1000, Random e seme, regole con `allowed(c)`, export PNG/JSON/griglia.
+   una tavola 1000 × 1000, Random e seme, regole con `allowed(c)`, export PNG/griglia.
    Seme e regola sono provati sulla pagina pubblica col kit `?demo`: `randomSeed(7)` dà due volte le
    stesse 100 combinazioni; con la regola stelle/triste, 1000 Random danno 137 occhi a stella e
    nessuno con la bocca triste. Il seme nel tool non c'è: è una riga da aggiungere in `setup()`.

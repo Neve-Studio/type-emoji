@@ -1,7 +1,7 @@
 // Service code for Emoji Kit: loading pieces (sample kits, zip, folder, one layer),
 // the layer panel, the buttons, and recolouring. Students do not need to touch this file.
 // It talks to sketch.js through its globals: layers, kit, combo, selected,
-// nameOf(), nextPiece(), randomize(), savePNG(), saveCombo(), saveGrid().
+// nameOf(), nextPiece(), randomize(), savePNG(), saveGrid().
 
 const BOARD = 1000; // SVGs are rasterised at this size, the board of the README convention
 // Kits made before free layers had these five folders without numbers: they keep this order.
@@ -77,6 +77,7 @@ async function useFiles(files, label, oneLayer) {
   }
   const legacy = names.every((n) => LEGACY.includes(n) && groups[n].num === Infinity);
   const skipped = [];
+  const placed = []; // layers that are new or came with another number: they go to the place of their number
   for (const layer of names) {
     const pieces = [];
     for (const f of groups[layer].files) {
@@ -90,10 +91,19 @@ async function useFiles(files, label, oneLayer) {
     kit[layer] = pieces.sort((a, b) => a.name.localeCompare(b.name, 'it', { numeric: true }));
     combo[layer] = 0;
     const num = groups[layer].num;
+    const before = order[layer];
     // Without a number, a reloaded layer keeps its place.
     order[layer] = num !== Infinity ? num : order[layer] ?? (legacy ? LEGACY.indexOf(layer) + 1 : Infinity);
+    if (!layers.includes(layer) || order[layer] !== before) placed.push(layer);
   }
-  layers = Object.keys(kit).sort((a, b) => order[a] - order[b] || a.localeCompare(b, 'it', { numeric: true }));
+  // The others stay where they are, also after a move with ▲ ▼: each placed layer goes in
+  // before the first one that sorts after it. On a kit in number order this is the plain sort.
+  const sorts = (a, b) => order[a] - order[b] || a.localeCompare(b, 'it', { numeric: true });
+  layers = layers.filter((l) => !placed.includes(l));
+  for (const layer of placed.sort(sorts)) {
+    const at = layers.findIndex((l) => sorts(l, layer) > 0);
+    layers.splice(at < 0 ? layers.length : at, 0, layer);
+  }
   selected = Math.min(selected, Math.max(layers.length - 1, 0));
   updatePanel();
   const counts = layers.map((l) => `${l} ${kit[l].length}`).join(' · ');
@@ -140,14 +150,25 @@ function inked(img, color) {
   return img.inks[color];
 }
 
+// ▲ swaps layer i with the one drawn over it (dir = 1), ▼ with the one under it (dir = -1).
+// The selection stays on the same layer.
+function moveLayer(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= layers.length) return;
+  [layers[i], layers[j]] = [layers[j], layers[i]];
+  if (selected === i) selected = j;
+  else if (selected === j) selected = i;
+  updatePanel();
+}
+
 // One row per layer, in drawing order (the first row is the bottom layer): arrow left,
-// layer and piece name, piece number, arrow right.
+// layer and piece name, piece number, arrow right, then ▲ ▼ to move the layer.
 // Without a kit: the empty state on the board, and nothing to randomize or export.
 function updatePanel() {
   const panel = $('panel');
   panel.innerHTML = layers.length ? '' : '<p class="muted">Nessun livello: carica un kit da «Carica i tuoi pezzi».</p>';
   $('empty').hidden = layers.length > 0;
-  for (const id of ['random', 'png', 'json', 'grid']) $(id).disabled = !layers.length;
+  for (const id of ['random', 'png', 'grid']) $(id).disabled = !layers.length;
   layers.forEach((layer, i) => {
     const row = document.createElement('div');
     row.className = 'row' + (i === selected ? ' selected' : '');
@@ -155,15 +176,25 @@ function updatePanel() {
     row.innerHTML = `<button class="arrow">‹</button>
       <span class="label"><span class="layer"></span><span class="name"></span></span>
       <span class="count">${combo[layer] + 1}/${kit[layer].length}</span>
-      <button class="arrow">›</button>`;
+      <button class="arrow">›</button>
+      <span class="move"><button class="up">▲</button><button class="down">▼</button></span>`;
     // Folder and file names go in as text, never as HTML.
     row.querySelector('.layer').textContent = layer;
     row.querySelector('.name').textContent = nameOf(layer) ?? 'nessuno';
-    const [prev, next] = row.querySelectorAll('button');
+    const [prev, next, up, down] = row.querySelectorAll('button');
     prev.setAttribute('aria-label', `${layer}: pezzo prima`);
     next.setAttribute('aria-label', `${layer}: pezzo dopo`);
+    up.title = `${layer}: porta sopra`;
+    down.title = `${layer}: porta sotto`;
+    up.setAttribute('aria-label', up.title);
+    down.setAttribute('aria-label', down.title);
+    up.disabled = i === layers.length - 1;
+    down.disabled = i === 0;
     prev.onclick = () => nextPiece(layer, -1);
     next.onclick = () => nextPiece(layer, 1);
+    // Moving a layer does not select its row.
+    up.onclick = (e) => { e.stopPropagation(); moveLayer(i, 1); };
+    down.onclick = (e) => { e.stopPropagation(); moveLayer(i, -1); };
     row.onclick = () => { selected = i; updatePanel(); };
     panel.append(row);
   });
@@ -181,7 +212,6 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', (e) => e.target.closest('button')?.blur());
   $('random').onclick = () => randomize();
   $('png').onclick = () => savePNG();
-  $('json').onclick = () => saveCombo();
   $('grid').onclick = () => saveGrid();
   // Typing a layer name or choosing a kit with the keyboard must not move the pieces.
   for (const id of ['layerName', 'sampleKit']) $(id).addEventListener('keydown', (e) => e.stopPropagation());

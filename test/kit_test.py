@@ -2,12 +2,12 @@
 
 Opens the page from file:// and from a static server. Without parameters it must start empty:
 the empty state on the board, Random and exports disabled, arrows and space harmless; then a
-zip loaded after the empty start, with arrows, Random, PNG, JSON and the grid of 100. The same
+zip loaded after the empty start, with arrows, Random, PNG and the grid of 100. The same
 on the students' copy unpacked from dist/emoji-kit-studenti.zip (no kits/ folder), built
 first with tools/make_editor_zip.py; ?kit=auto-comic-sans on the demo zip. Every example of
 sketch.js switched on at once must not break the empty start. With ?demo (the faces kit): cycles pieces with
 the arrows (through "nessuno") and the keyboard, presses Random 3000 times (the lowest layer is
-never "nessuno"), exports PNG, JSON and the grid of 100. Switches to the car kit with the
+never "nessuno"), exports PNG and the grid of 100. Switches to the car kit with the
 selector. On an empty kit loads an old zip with the five unnumbered folders, then a zip whose
 numbered layers are not in alphabetical order (checked by pixels). Back on the faces, adds a
 "4-naso" layer from loose files with the name field and replaces the eyes with a "2-occhi"
@@ -46,7 +46,7 @@ SCREENS = ROOT / "docs" / "screens"
 FACES = {"faccia": 3, "occhi": 6, "sopracciglia": 3, "bocca": 5, "accessori": 4}
 CAR = {"carrozzeria": 5, "ruote": 5, "finestrini": 5, "fari": 5, "extra": 5}
 COMIC = "C:/Windows/Fonts/comic.ttf"
-BUTTONS = ["#random", "#png", "#json", "#grid"]
+BUTTONS = ["#random", "#png", "#grid"]
 
 
 def open_page(ctx, url, rows=5, ready="kit.accessori?.length"):
@@ -96,6 +96,28 @@ def state(page):
 
 def row(page, layer):
     return page.locator(f'.row[data-layer="{layer}"]')
+
+
+def move(page, layer, arrow):
+    """Click the ▲ ("up") or ▼ ("down") of a layer's row."""
+    row(page, layer).locator(f".move .{arrow}").click()
+    page.wait_for_timeout(100)
+
+
+def edges(page):
+    """The move arrows that are switched off, as 'layer:up' / 'layer:down'."""
+    return page.evaluate("() => [...document.querySelectorAll('.row')].flatMap(r =>"
+                         " [...r.querySelectorAll('.move button')].filter(b => b.disabled).map(b => r.dataset.layer + ':' + b.className))")
+
+
+def check_moved(page, before, layers):
+    """After ▲ ▼: layers and rows in the new order, same pieces, the same layer selected, no scroll."""
+    s = state(page)
+    assert s["layers"] == layers and s["rowLayers"] == layers, s
+    assert s["combo"] == before["combo"] and s["layers"][s["selected"]] == before["layers"][before["selected"]], (before, s)
+    assert edges(page) == [f"{layers[0]}:down", f"{layers[-1]}:up"], edges(page)
+    assert page.evaluate("() => window.scrollY") == 0
+    return s
 
 
 def status_has(page, text):
@@ -237,19 +259,37 @@ def run(page, out, tmp, shots):
     if shots:
         page.screenshot(path=SCREENS / "01-emoji-grande.png")
 
-    # exports: "nessuno" goes in the JSON as null
+    # exports
     png = download(page, "#png", out)
     size, tones = png_size(png)
     assert png.name == "emoji.png" and size == (1000, 1000) and tones > 2, (png, size, tones)
-    set_combo(page, {"sopracciglia": None})
-    data = json.loads(download(page, "#json", out).read_text(encoding="utf-8"))
-    assert data == {"faccia": "tonda", "occhi": "felici", "sopracciglia": None, "bocca": "risata", "accessori": "lacrima"}, data
     grid = download(page, "#grid", out)
     size, tones = png_size(grid)
     assert size == (2000, 2000) and tones > 2, (size, tones)
     if shots:
         with Image.open(grid) as im:
             im.convert("RGB").resize((1200, 1200), Image.LANCZOS).save(SCREENS / "02-griglia-100.png", optimize=True)
+
+    # ▲ ▼ on the faces: the edge arrows are off, a click moves the layer and selects nothing;
+    # the bottom layer is now occhi, the one Random never leaves empty
+    assert edges(page) == ["faccia:down", "accessori:up"], edges(page)
+    row(page, "faccia").locator(".move .down").click(force=True)  # switched off: nothing moves, nothing selected
+    s = state(page)
+    assert s["layers"] == list(FACES) and s["selected"] == 1, s
+    move(page, "accessori", "down")
+    check_moved(page, s, ["faccia", "occhi", "sopracciglia", "accessori", "bocca"])
+    move(page, "faccia", "up")
+    s = check_moved(page, s, ["occhi", "faccia", "sopracciglia", "accessori", "bocca"])
+    assert s["selected"] == 0 and "selected" in row(page, "occhi").get_attribute("class"), s
+    if shots:
+        page.screenshot(path=SCREENS / "14-frecce-livelli.png")
+    page.mouse.click(5, 795)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
+    s2 = state(page)
+    assert s2["selected"] == 1 and s2["combo"]["faccia"] == (s["combo"]["faccia"] + 2) % 4 - 1, (s, s2)
+    moved = check_random(page, "occhi")
+    assert moved["none"].get("faccia", 0) > 200, moved
 
     # the car kit from the selector: five layers of five pieces, arrows and keyboard work
     page.select_option("#sampleKit", "auto-comic-sans")
@@ -275,6 +315,14 @@ def run(page, out, tmp, shots):
     if shots:
         with Image.open(grid) as im:
             im.convert("RGB").resize((1200, 1200), Image.LANCZOS).save(SCREENS / "09-griglia-100-auto.png", optimize=True)
+    s = state(page)
+    assert edges(page) == ["carrozzeria:down", "extra:up"], edges(page)
+    move(page, "ruote", "up")
+    move(page, "carrozzeria", "up")
+    check_moved(page, s, ["finestrini", "carrozzeria", "ruote", "fari", "extra"])
+    move(page, "extra", "down")
+    check_moved(page, s, ["finestrini", "carrozzeria", "ruote", "extra", "fari"])
+    check_random(page, "finestrini")
 
     # an empty kit, then an old zip: five folders without numbers keep the faces order
     page.select_option("#sampleKit", "")
@@ -305,6 +353,38 @@ def run(page, out, tmp, shots):
     px = {k: im.getpixel((int(w * x), int(w * x))) for k, x in [("zeta", 0.1), ("alfa", 0.3), ("mezzo", 0.5)]}
     assert px["zeta"][0] > 180 and px["alfa"][1] > 140 and px["mezzo"][2] > 180, px
     check_random(page, "zeta")
+
+    # zeta (red, the whole board) moved on top with ▲ ▲: the exported PNG is all red, and in the
+    # grid of 100 every cell is red (zeta) or green (alfa, the new bottom layer, never empty)
+    s = state(page)
+    move(page, "zeta", "up")
+    move(page, "zeta", "up")
+    check_moved(page, s, ["alfa", "mezzo", "zeta"])
+    with Image.open(download(page, "#png", out)) as im:
+        assert all(im.convert("RGB").getpixel(xy)[0] > 180 and im.convert("RGB").getpixel(xy)[1] < 80
+                   for xy in [(500, 500), (300, 300), (50, 50)]), "zeta is not on top"
+    with Image.open(download(page, "#grid", out)) as im:
+        cells = [im.convert("RGB").getpixel(((i % 10) * 200 + 60, (i // 10) * 200 + 60)) for i in range(100)]
+    red = sum(r > 180 and g < 80 for r, g, b in cells)
+    green = sum(g > 140 and r < 80 for r, g, b in cells)
+    assert red + green == 100 and red > 0 and green > 0, (red, green)
+    check_random(page, "alfa")
+
+    # reloads after the move: the same layer stays where it is, one with another number and a
+    # new one go to the place of their number; "nessuno" starts again from the numbers
+    yellow = tmp / "giallo.png"
+    Image.new("RGBA", (1000, 1000), (240, 200, 0, 255)).save(yellow)
+    for name, layers in [("3-mezzo", ["alfa", "mezzo", "zeta"]), ("9-cima", ["alfa", "mezzo", "zeta", "cima"]),
+                         ("1-mezzo", ["mezzo", "alfa", "zeta", "cima"])]:
+        page.fill("#layerName", name)
+        page.set_input_files("#layerFiles", str(yellow))
+        status_has(page, f"livello {name}")
+        assert state(page)["layers"] == layers and state(page)["rowLayers"] == layers, (name, state(page))
+    page.select_option("#sampleKit", "")
+    wait_rows(page, 0, "true")
+    page.set_input_files("#zipFile", str(make_prefixed_zip(tmp)))
+    status_has(page, "strati.zip")
+    assert state(page)["layers"] == ["zeta", "alfa", "mezzo"], state(page)
 
     # back to the faces: a new layer "4-naso" from loose files and the name field
     page.select_option("#sampleKit", "comic-sans")
@@ -343,24 +423,34 @@ def run(page, out, tmp, shots):
         folder = "ok"
     except Exception as e:  # older Playwright cannot set a directory on an input
         folder = f"not tried: {e}"
+    s = state(page)
+    move(page, "occhi", "up")
+    move(page, "occhi", "up")
+    order = ["faccia", "sopracciglia", "bocca", "occhi", "naso", "accessori"]
+    check_moved(page, s, order)
+    page.fill("#layerName", "2-occhi")
+    page.set_input_files("#layerFiles", [str(eyes / "tondi.svg"), str(eyes / "croce.svg")])
+    status_has(page, "livello 2-occhi")
+    s = state(page)
+    assert s["layers"] == order and s["rowLayers"] == order and s["counts"]["occhi"] == 2, s
     assert not page.errors, page.errors
     return {"folder": folder, "random_none_faces": stats["none"]}
 
 
 def empty_flow(page, tmp, shots):
     """The page as it starts without parameters: no kit, the empty state, nothing that breaks;
-    then a zip of a kit loaded on it, arrows, Random, PNG, JSON and the grid of 100."""
+    then a zip of a kit loaded on it, arrows, Random, PNG and the grid of 100."""
     s = state(page)
     assert s["layers"] == [] and s["rows"] == [] and page.input_value("#sampleKit") == "", s
     text = page.inner_text("#empty")
     assert page.is_visible("#empty") and all(w in text for w in ["1-faccia", "2-occhi", "SVG", "PNG", "1000 × 1000"]), text
-    assert all(page.is_disabled(b) for b in BUTTONS)
+    assert all(page.is_disabled(b) for b in BUTTONS) and page.locator("#json").count() == 0  # no JSON export any more
     if shots:
         page.screenshot(path=SCREENS / "12-avvio-vuoto.png")
     page.mouse.click(5, 795)
     for k in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", " "]:
         page.keyboard.press(k)
-    page.evaluate("() => { for (const b of document.querySelectorAll('#random, #png, #json, #grid')) b.click();"
+    page.evaluate("() => { for (const b of document.querySelectorAll('#random, #png, #grid')) b.click();"
                   " randomize(); nextPiece(layers[0], 1); }")
     page.wait_for_timeout(300)
     assert state(page)["layers"] == [] and page.is_visible("#empty"), state(page)
@@ -384,8 +474,6 @@ def empty_flow(page, tmp, shots):
     check_random(page, "faccia")
     png = download(page, "#png", out)
     assert png_size(png)[0] == (1000, 1000), png
-    data = json.loads(download(page, "#json", out).read_text(encoding="utf-8"))
-    assert list(data) == list(FACES), data
     grid = download(page, "#grid", out)
     size, tones = png_size(grid)
     assert size == (2000, 2000) and tones > 2, (size, tones)

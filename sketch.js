@@ -142,13 +142,6 @@ function savePNG() {
   g.remove();
 }
 
-// Quali pezzi formano l'emoji di adesso, in un .json.
-function saveCombo() {
-  const names = {};
-  for (const layer of layers) names[layer] = nameOf(layer);
-  saveJSON(names, 'emoji.json');
-}
-
 // La tavola per il libretto: 100 combinazioni casuali, 10 per riga, con le stesse REGOLE.
 function saveGrid() {
   const cell = 200;
