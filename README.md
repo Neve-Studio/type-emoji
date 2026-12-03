@@ -4,7 +4,7 @@
 
 Tool p5.js per il giorno 2 del workshop TYPE&EMOJI (NABA, 3-4/12/2026, Fabrizio Falcone e Simone Verduci).
 
-Un'emoji è una pila di pezzi, uno per livello, come nei generatori di NFT a tratti. **I livelli li decide il kit**: sono le sue cartelle, in ordine col numero davanti al nome. Una faccina può essere `1-faccia` `2-occhi` `3-sopracciglia` `4-bocca` `5-accessori`; un'auto `1-carrozzeria` `2-ruote` `3-finestrini` `4-fari` `5-extra`; un mostro, una casa, una pianta quello che serve. Ogni livello si sfoglia con ‹ › (passando da "nessuno") e si porta sopra o sotto con ▲ ▼, il Random pesca un pezzo a caso per livello, e si esporta l'emoji in PNG e una griglia di 100 emoji casuali in PNG.
+Un'emoji è una pila di pezzi, uno per livello, come nei generatori di NFT a tratti. **I livelli li decide il kit**: sono le sue cartelle, in ordine col numero davanti al nome. Una faccina può essere `1-faccia` `2-occhi` `3-sopracciglia` `4-bocca` `5-accessori`; un'auto `1-carrozzeria` `2-ruote` `3-finestrini` `4-fari` `5-extra`; un mostro, una casa, una pianta quello che serve. Ogni livello si sfoglia con ‹ › (passando da "nessuno") e si porta sopra o sotto con ▲ ▼, il Random pesca un pezzo a caso per livello, e si esporta l'emoji in PNG o in SVG e una griglia di 100 emoji casuali in PNG.
 
 I pezzi sono quelli disegnati il giorno 1 con i glifi del proprio carattere. **La pagina parte vuota**: nessun kit, e al posto dell'emoji tre righe che dicono come preparare il proprio (cartelle numerate, un SVG o PNG trasparente per pezzo, tavola 1000 × 1000) e da dove caricarlo. Random, frecce ed export restano spenti finché non c'è un kit. Ci sono due kit di esempio fatti con i glifi di Comic Sans, **faccine** e **auto**: si caricano solo su richiesta, dal menu in alto a sinistra (che parte su "nessuno") o dall'indirizzo:
 
@@ -83,13 +83,25 @@ Poi si carica dalla colonna di destra:
 
 ### L'ordine dei livelli: ▲ ▼
 
-Il numero della cartella dà l'ordine di partenza; poi lo si cambia in pagina. Ogni riga ha due frecce dopo ‹ ›: **▲ porta il livello sopra quello che gli sta sopra nel disegno, ▼ sotto quello che gli sta sotto**. Nella colonna il primo livello in alto è quello più in basso nel disegno, quindi con ▲ la riga scende di un posto. La freccia che non ha dove andare (▼ sul primo livello, ▲ sull'ultimo) è spenta. L'emoji, la griglia di 100 e gli export PNG seguono subito il nuovo ordine. Le frecce non cambiano il pezzo scelto né la riga selezionata, e la tastiera resta com'è.
+Il numero della cartella dà l'ordine di partenza; poi lo si cambia in pagina. Ogni riga ha due frecce dopo ‹ ›: **▲ porta il livello sopra quello che gli sta sopra nel disegno, ▼ sotto quello che gli sta sotto**. Nella colonna il primo livello in alto è quello più in basso nel disegno, quindi con ▲ la riga scende di un posto. La freccia che non ha dove andare (▼ sul primo livello, ▲ sull'ultimo) è spenta. L'emoji, la griglia di 100 e gli export PNG e SVG seguono subito il nuovo ordine. Le frecce non cambiano il pezzo scelto né la riga selezionata, e la tastiera resta com'è.
 
 Caricare dopo non rimescola l'ordine fatto a mano: un livello sostituito con lo stesso nome (e lo stesso numero, o senza numero) resta dov'era; un livello nuovo, o uno ricaricato con un numero diverso, va al posto del suo numero, cioè prima del primo livello che ha un numero più alto. **Kit di esempio: nessuno** azzera tutto, e il kit dopo riparte dai numeri.
 
 **Il Random tiene sempre pieno il livello che in quel momento sta più in basso nel disegno** (il primo della colonna): dopo uno spostamento la regola passa al nuovo primo livello, non resta attaccata alla cartella col numero 1. Se un livello che hai spostato non deve restare vuoto, scrivilo come regola in `sketch.js` (esempio 3 delle REGOLE).
 
 ![Le frecce ▲ ▼ sulle righe dei livelli](docs/screens/14-frecce-livelli.png)
+
+### Scarica SVG
+
+Accanto a **Esporta PNG**, **Scarica SVG** scarica l'emoji in pagina come un solo file, `emoji.svg`, sulla tavola di 1000 × 1000 (`viewBox="0 0 1000 1000"`), da aprire in Illustrator, Figma o Inkscape:
+
+- **il fondo è il colore della carta (`PAPER`), come nel PNG**: un rettangolo `id="carta"` sotto a tutto, che si cancella se serve il fondo trasparente;
+- i pezzi scelti sono impilati nell'ordine dei livelli di adesso (quello delle frecce ▲ ▼), uno per gruppo `<g data-layer="occhi" data-piece="tondi">`; i livelli su "nessuno" non ci sono;
+- **i pezzi SVG entrano come vettori**: il loro file dentro un `<svg>` annidato col suo `viewBox`, steso sulla tavola come fa il tool quando li carica. Gli `id` e le classi di ogni pezzo prendono un prefisso (`p0-`, `p1-`…), perché Illustrator dà a tutti i file lo stesso `.st0`;
+- **i pezzi PNG entrano come `<image>`** con il PNG dentro il file (data URI): restano pixel, non diventano vettori;
+- come il PNG, è il fotogramma 0: le ANIMAZIONI di `sketch.js` entrano come spostamento o scala del gruppo (`transform`), un pezzo nascosto al fotogramma 0 non c'è; i COLORI di `inkOf` entrano come filtro SVG (`feFlood` + `feComposite`) sul gruppo del pezzo, che tiene la sua trasparenza.
+
+Come gli altri export, il pulsante è spento finché non c'è un kit.
 
 I kit fatti prima dei livelli liberi, con le cinque cartelle `faccia/` `occhi/` `sopracciglia/` `bocca/` `accessori/` senza numeri, funzionano ancora: quelle cinque tengono il loro ordine di sempre.
 
@@ -210,6 +222,7 @@ Se qualcosa si rompe, la console del browser (F12) dice la riga; si incolla l'er
 - su una copia, tutti gli esempi di `sketch.js` scommentati insieme, a kit vuoto, con uno zip, con le auto: nessun errore;
 - con le faccine: le frecce ‹ › in tutti i livelli fino a "nessuno" (anche il primo), il clic su una riga, la tastiera (↑ ↓ ← →, spazio) senza che la pagina scorra; 3000 Random, con la faccia mai "nessuno" e gli altri livelli "nessuno" qualche centinaio di volte;
 - l'export PNG (1000 × 1000) e la griglia (2000 × 2000);
+- l'export SVG, con le faccine, dopo gli spostamenti con ▲ ▼ (e un livello su "nessuno", che non c'è), con lo zip `01_zeta/` `2 alfa/` `3-mezzo/` prima e dopo `zeta` in cima, con lo zip vecchio (pezzi SVG più il PNG dell'asterisco), con tutti gli esempi di `sketch.js` accesi e col colore 2 del pomeriggio: `emoji.svg` è XML valido, `viewBox` `0 0 1000 1000` e 1000 × 1000, i gruppi `data-layer` nell'ordine dei livelli, i pezzi SVG come vettori e quelli PNG come `<image>` con data URI, i colori come filtro; e disegnato dal browser su una tela da 1000 dà gli stessi pixel del PNG esportato (al massimo lo 0,5% dei pixel diverso di più di 48 su 255, per l'antialias; nelle prove ne sono venuti da 0 a 3 su un milione);
 - sulle faccine, le frecce ▲ ▼: spente solo ▼ sul primo livello e ▲ sull'ultimo (un clic forzato su quella spenta non sposta niente e non seleziona la riga), due spostamenti che danno `occhi faccia sopracciglia accessori bocca`, la combinazione e il livello selezionato che non cambiano, la pagina che non scorre, la tastiera che va ancora; 3000 Random con gli occhi (il nuovo primo livello) mai "nessuno" e la faccia "nessuno" qualche centinaio di volte;
 - il kit auto dal menu: cinque livelli da cinque pezzi, frecce, tastiera, 3000 Random con la carrozzeria mai "nessuno", la griglia; poi ▲ ▼ fino a `finestrini carrozzeria ruote extra fari` e 3000 Random con i finestrini mai "nessuno";
 - su **Kit di esempio: nessuno**, uno zip vecchio con le cinque cartelle senza numeri dentro una cartella in più, con un PNG trasparente, un SVG senza `width`/`height`, una `__MACOSX` e un `.txt` da ignorare: i livelli escono nell'ordine delle faccine;
@@ -218,15 +231,17 @@ Se qualcosa si rompe, la console del browser (F12) dice la riga; si incolla l'er
 - nessun errore e nessun warning in console;
 - il pomeriggio, su una copia: scommenta le regole 1 e 3 e il colore 2, poi controlla 0 occhi chiusi con lacrima su 3000 Random, i pixel della faccia tutti nel suo colore, e 0 auto senza ruote su 3000 Random (la stessa regola sulle faccine, che non hanno ruote, non fa niente).
 
-`python test/kit_test.py --online https://neve-studio.github.io/type-emoji/` prova l'avvio vuoto sulla pagina pubblicata, rifà le prove delle faccine su `?demo` (pomeriggio escluso), controlla la risposta 200 della pagina e dei due zip in `dist/` e salva `docs/screens/07-online.png`.
+`python test/kit_test.py --online https://neve-studio.github.io/type-emoji/` prova l'avvio vuoto sulla pagina pubblicata, rifà le prove delle faccine su `?demo` (frecce ▲ ▼ ed export SVG compresi, pomeriggio escluso), controlla la risposta 200 della pagina e dei due zip in `dist/` e salva `docs/screens/07-online.png`.
 
 ![La pagina online](docs/screens/07-online.png)
 
-Lo screenshot online è ancora quello della versione con le cinque categorie fisse: l'avvio vuoto, i livelli liberi e le frecce ▲ ▼ vanno riprovati online dopo la pubblicazione.
+Lo screenshot online è ancora quello della versione con le cinque categorie fisse: l'avvio vuoto, i livelli liberi, le frecce ▲ ▼ e Scarica SVG vanno riprovati online dopo la pubblicazione.
 
 **Non provato:**
 
-- **l'avvio vuoto, i livelli liberi e le frecce ▲ ▼ sulla pagina online**: provati solo in locale (`file://` e `http.server`), la prova `--online` va rilanciata dopo la pubblicazione;
+- **l'SVG nei programmi di grafica**: provato solo disegnandolo nel browser (Edge); non l'ho aperto in Illustrator, Figma o Inkscape. Il filtro dei COLORI è il punto più fragile: i browser lo disegnano, un editor potrebbe ignorarlo o non lasciarlo modificare come un riempimento;
+- **ANIMAZIONI fatte dagli studenti con altro che spostare, ruotare, scalare o nascondere** (per esempio `tint()` o un'opacità): nell'SVG non entrano, entra solo la posizione del pezzo;
+- **l'avvio vuoto, i livelli liberi, le frecce ▲ ▼ e Scarica SVG sulla pagina online**: provati solo in locale (`file://` e `http.server`), la prova `--online` va rilanciata dopo la pubblicazione;
 - **editor.p5js.org**: lo zip degli studenti è provato come copia locale dei quattro file, ma non l'ho caricato nell'editor;
 - **Safari, Firefox e il Mac**: provato con Edge e con il Chromium di Playwright su Windows e, sulla pagina online, con WebKit 18.2 di Playwright (il motore di Safari, ma girato su Windows); Safari vero su un Mac e Firefox no;
 - **gli esempi di ANIMAZIONI**: non c'è una prova automatica (lo sbattere degli occhi, il respiro, il dondolio, il sobbalzo dell'auto), vanno guardati a occhio;

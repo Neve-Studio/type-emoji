@@ -7,7 +7,8 @@ on the students' copy unpacked from dist/emoji-kit-studenti.zip (no kits/ folder
 first with tools/make_editor_zip.py; ?kit=auto-comic-sans on the demo zip. Every example of
 sketch.js switched on at once must not break the empty start. With ?demo (the faces kit): cycles pieces with
 the arrows (through "nessuno") and the keyboard, presses Random 3000 times (the lowest layer is
-never "nessuno"), exports PNG and the grid of 100. Switches to the car kit with the
+never "nessuno"), exports PNG, SVG and the grid of 100; the SVG is checked for its viewBox, the
+layer order (also after ▲ ▼), <image> for PNG pieces and, drawn by the browser, the pixels of the PNG. Switches to the car kit with the
 selector. On an empty kit loads an old zip with the five unnumbered folders, then a zip whose
 numbered layers are not in alphabetical order (checked by pixels). Back on the faces, adds a
 "4-naso" layer from loose files with the name field and replaces the eyes with a "2-occhi"
@@ -31,6 +32,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -46,7 +48,8 @@ SCREENS = ROOT / "docs" / "screens"
 FACES = {"faccia": 3, "occhi": 6, "sopracciglia": 3, "bocca": 5, "accessori": 4}
 CAR = {"carrozzeria": 5, "ruote": 5, "finestrini": 5, "fari": 5, "extra": 5}
 COMIC = "C:/Windows/Fonts/comic.ttf"
-BUTTONS = ["#random", "#png", "#grid"]
+BUTTONS = ["#random", "#png", "#svg", "#grid"]
+SVG_NS = "{http://www.w3.org/2000/svg}"
 
 
 def open_page(ctx, url, rows=5, ready="kit.accessori?.length"):
@@ -148,6 +151,29 @@ def download(page, button, out):
     path = out / d.value.suggested_filename
     d.value.save_as(path)
     return path
+
+
+def check_svg(page, out, png, layers):
+    """Download emoji.svg: valid XML on a 1000 x 1000 viewBox, one <g data-layer> per piece in the
+    order of the layers, and rasterised by the browser the same pixels as the PNG (antialias apart)."""
+    path = download(page, "#svg", out)
+    assert path.name == "emoji.svg", path
+    text = path.read_text(encoding="utf-8")
+    root = ET.fromstring(text)
+    assert root.tag == f"{SVG_NS}svg" and root.get("viewBox") == "0 0 1000 1000", root.attrib
+    assert root.get("width") == "1000" and root.get("height") == "1000", root.attrib
+    order = [g.get("data-layer") for g in root.findall(f"{SVG_NS}g")]
+    assert order == layers, (order, layers)
+    shot = page.evaluate("""async (text) => { const img = new Image();
+        img.src = URL.createObjectURL(new Blob([text], {type: 'image/svg+xml'})); await img.decode();
+        const c = Object.assign(document.createElement('canvas'), {width: 1000, height: 1000});
+        c.getContext('2d').drawImage(img, 0, 0, 1000, 1000); return c.toDataURL('image/png'); }""", text)
+    raster = Image.open(io.BytesIO(base64.b64decode(shot.split(",")[1]))).convert("RGB")
+    with Image.open(png) as im:
+        ref = im.convert("RGB")
+    off = sum(max(abs(a - b) for a, b in zip(x, y)) > 48 for x, y in zip(raster.getdata(), ref.getdata()))
+    assert off < 1000 * 1000 * 0.005, f"SVG and PNG differ on {off} pixels"
+    return root, off
 
 
 def glyph_png(path, char, xy, size):
@@ -269,6 +295,9 @@ def run(page, out, tmp, shots):
     if shots:
         with Image.open(grid) as im:
             im.convert("RGB").resize((1200, 1200), Image.LANCZOS).save(SCREENS / "02-griglia-100.png", optimize=True)
+    root, off = check_svg(page, out, png, list(FACES))
+    assert root.find(f".//{SVG_NS}image") is None and root.find(f"{SVG_NS}rect").get("fill") == "#f4efe4", "faces are vectors on PAPER"
+    svg_off = {"faces": off}
 
     # ▲ ▼ on the faces: the edge arrows are off, a click moves the layer and selects nothing;
     # the bottom layer is now occhi, the one Random never leaves empty
@@ -288,6 +317,9 @@ def run(page, out, tmp, shots):
     page.keyboard.press("ArrowRight")
     s2 = state(page)
     assert s2["selected"] == 1 and s2["combo"]["faccia"] == (s["combo"]["faccia"] + 2) % 4 - 1, (s, s2)
+    order = ["occhi", "faccia", "sopracciglia", "accessori", "bocca"]
+    set_combo(page, {"faccia": "tonda", "occhi": "tondi", "sopracciglia": None, "bocca": "sorriso", "accessori": "lacrima"})  # "nessuno" stays out
+    svg_off["faces moved"] = check_svg(page, out, download(page, "#png", out), [l for l in order if l != "sopracciglia"])[1]
     moved = check_random(page, "occhi")
     assert moved["none"].get("faccia", 0) > 200, moved
 
@@ -353,6 +385,8 @@ def run(page, out, tmp, shots):
     px = {k: im.getpixel((int(w * x), int(w * x))) for k, x in [("zeta", 0.1), ("alfa", 0.3), ("mezzo", 0.5)]}
     assert px["zeta"][0] > 180 and px["alfa"][1] > 140 and px["mezzo"][2] > 180, px
     check_random(page, "zeta")
+    root, svg_off["strati"] = check_svg(page, out, download(page, "#png", out), ["zeta", "alfa", "mezzo"])
+    assert len(root.findall(f".//{SVG_NS}image")) == 3, "PNG pieces go in as <image>"
 
     # zeta (red, the whole board) moved on top with ▲ ▲: the exported PNG is all red, and in the
     # grid of 100 every cell is red (zeta) or green (alfa, the new bottom layer, never empty)
@@ -360,7 +394,9 @@ def run(page, out, tmp, shots):
     move(page, "zeta", "up")
     move(page, "zeta", "up")
     check_moved(page, s, ["alfa", "mezzo", "zeta"])
-    with Image.open(download(page, "#png", out)) as im:
+    png = download(page, "#png", out)
+    svg_off["strati moved"] = check_svg(page, out, png, ["alfa", "mezzo", "zeta"])[1]
+    with Image.open(png) as im:
         assert all(im.convert("RGB").getpixel(xy)[0] > 180 and im.convert("RGB").getpixel(xy)[1] < 80
                    for xy in [(500, 500), (300, 300), (50, 50)]), "zeta is not on top"
     with Image.open(download(page, "#grid", out)) as im:
@@ -434,7 +470,7 @@ def run(page, out, tmp, shots):
     s = state(page)
     assert s["layers"] == order and s["rowLayers"] == order and s["counts"]["occhi"] == 2, s
     assert not page.errors, page.errors
-    return {"folder": folder, "random_none_faces": stats["none"]}
+    return {"folder": folder, "random_none_faces": stats["none"], "svg_pixels_off": svg_off}
 
 
 def empty_flow(page, tmp, shots):
@@ -450,7 +486,7 @@ def empty_flow(page, tmp, shots):
     page.mouse.click(5, 795)
     for k in ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", " "]:
         page.keyboard.press(k)
-    page.evaluate("() => { for (const b of document.querySelectorAll('#random, #png, #grid')) b.click();"
+    page.evaluate("() => { for (const b of document.querySelectorAll('#random, #png, #svg, #grid')) b.click();"
                   " randomize(); nextPiece(layers[0], 1); }")
     page.wait_for_timeout(300)
     assert state(page)["layers"] == [] and page.is_visible("#empty"), state(page)
@@ -474,11 +510,16 @@ def empty_flow(page, tmp, shots):
     check_random(page, "faccia")
     png = download(page, "#png", out)
     assert png_size(png)[0] == (1000, 1000), png
+    set_combo(page, {"accessori": "asterisco"})  # the PNG piece of the old zip, next to SVG ones
+    root, off = check_svg(page, out, download(page, "#png", out), [l for l in FACES if state(page)["combo"][l] >= 0])
+    images = root.findall(f".//{SVG_NS}image")
+    assert len(images) == 1 and images[0].get("href").startswith("data:image/png;base64,"), images
+    assert root.find(f"{SVG_NS}g[@data-layer='occhi']") is None or root.find(f"{SVG_NS}g[@data-layer='occhi']/{SVG_NS}svg") is not None
     grid = download(page, "#grid", out)
     size, tones = png_size(grid)
     assert size == (2000, 2000) and tones > 2, (size, tones)
     assert not page.errors, page.errors
-    return {"empty_state": text.splitlines()[0], "zip_layers": state(page)["counts"]}
+    return {"empty_state": text.splitlines()[0], "zip_layers": state(page)["counts"], "svg_pixels_off": off}
 
 
 def all_examples(ctx, tmp):
@@ -525,12 +566,18 @@ def afternoon(ctx, tmp):
         assert colours[face]["ink"] > 5000 and colours[face]["black"] == 0, (face, colours)
         if face == "ovale":
             page.screenshot(path=SCREENS / "05-pomeriggio-regole-e-colori.png")
+    # the COLORI ink in the SVG: an feFlood filter per piece, the same pixels as the PNG
+    out = tmp / "pomeriggio-out"
+    out.mkdir()
+    root, svg_off = check_svg(page, out, download(page, "#png", out), list(FACES))
+    floods = {f.get("flood-color") for f in root.iter(f"{SVG_NS}feFlood")}
+    assert floods == {"#3b8b5a"} and len(root.findall(f"{SVG_NS}g[@filter]")) == 5, floods
     page.select_option("#sampleKit", "auto-comic-sans")
     wait_rows(page, 5, "kit.carrozzeria?.length")
     no_wheels = page.evaluate("() => { let n = 0; for (let i = 0; i < 3000; i++) if (randomCombo().ruote === -1) n++; return n; }")
     assert no_wheels == 0, no_wheels
     assert not page.errors, page.errors
-    return {"closed_with_tear_in_3000": tears, "car_without_wheels_in_3000": no_wheels, "pixels": colours}
+    return {"closed_with_tear_in_3000": tears, "car_without_wheels_in_3000": no_wheels, "pixels": colours, "svg_pixels_off": svg_off}
 
 
 def kit_sheet(ctx, folder, out):

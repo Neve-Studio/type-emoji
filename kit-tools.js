@@ -1,7 +1,7 @@
 // Service code for Emoji Kit: loading pieces (sample kits, zip, folder, one layer),
 // the layer panel, the buttons, and recolouring. Students do not need to touch this file.
 // It talks to sketch.js through its globals: layers, kit, combo, selected,
-// nameOf(), nextPiece(), randomize(), savePNG(), saveGrid().
+// nameOf(), nextPiece(), randomize(), drawEmoji(), PAPER, savePNG(), saveGrid().
 
 const BOARD = 1000; // SVGs are rasterised at this size, the board of the README convention
 // Kits made before free layers had these five folders without numbers: they keep this order.
@@ -113,6 +113,7 @@ async function useFiles(files, label, oneLayer) {
 // A Blob of an SVG or PNG becomes a p5.Image. SVGs exported without width and height
 // (Illustrator's "responsive") would rasterise at 300x150: give them the board size first.
 async function toImage(blob, file) {
+  let source;
   if (/\.svg$/i.test(file)) {
     const svg = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml').documentElement;
     if (svg.nodeName !== 'svg') throw new Error(`${file} is not an SVG`);
@@ -122,16 +123,89 @@ async function toImage(blob, file) {
     const [, , w, h] = svg.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
     svg.setAttribute('width', BOARD);
     svg.setAttribute('height', Math.round((BOARD * h) / w));
-    blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+    source = new XMLSerializer().serializeToString(svg);
+    blob = new Blob([source], { type: 'image/svg+xml' });
   } else {
     blob = new Blob([blob], { type: 'image/png' });
+    source = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); });
   }
   const url = URL.createObjectURL(blob);
   try {
-    return await loadImage(url);
+    const img = await loadImage(url);
+    img.source = source; // the SVG text or the PNG data URI, for saveSVG()
+    return img;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// The emoji of now as one SVG on the 1000 x 1000 board, on PAPER like the PNG. drawEmoji runs on a
+// hidden canvas whose image() only records which piece goes where, so the SVG gets the layer order,
+// frame 0 of the ANIMAZIONI and the COLORI ink exactly as the PNG does.
+function saveSVG() {
+  const g = createGraphics(BOARD, BOARD);
+  g.pixelDensity(1);
+  const drawn = [];
+  g.image = (img, x = 0, y = 0, w = img.width, h = img.height) =>
+    drawn.push({ img, m: g.drawingContext.getTransform().translate(x, y).scale(w / BOARD, h / BOARD) });
+  drawEmoji(g, combo, BOARD);
+  g.remove();
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const defs = [];
+  const body = [];
+  drawn.forEach(({ img, m }, k) => {
+    const layer = layers.find((l) => { const p = kit[l][combo[l]]; return p && (p.img === img || Object.values(p.img.inks || {}).includes(img)); });
+    if (!layer) return; // not a piece of the kit
+    const piece = kit[layer][combo[layer]];
+    const ink = piece.img === img ? null : Object.keys(piece.img.inks).find((c) => piece.img.inks[c] === img);
+    let attrs = `data-layer="${esc(layer)}" data-piece="${esc(piece.name)}"`;
+    if (!m.isIdentity) attrs += ` transform="matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].join(' ')})"`;
+    if (ink) {
+      // COLORI: the same flat colour as inked(), keeping the piece's transparency.
+      defs.push(`<filter id="ink${k}" color-interpolation-filters="sRGB"><feFlood flood-color="${esc(ink)}"/><feComposite in2="SourceGraphic" operator="in"/></filter>`);
+      attrs += ` filter="url(#ink${k})"`;
+    }
+    body.push(`<g ${attrs}>${/^data:/.test(piece.img.source)
+      ? `<image width="${BOARD}" height="${BOARD}" preserveAspectRatio="none" href="${piece.img.source}"/>`
+      : nestedSVG(piece.img.source, `p${k}-`)}</g>`);
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${BOARD}" height="${BOARD}" viewBox="0 0 ${BOARD} ${BOARD}">
+<defs>${defs.join('')}</defs>
+<rect id="carta" width="${BOARD}" height="${BOARD}" fill="${esc(PAPER)}"/>
+${body.join('\n')}
+</svg>
+`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  a.download = 'emoji.svg';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// A piece's SVG stretched over the whole board, as image(img, 0, 0, size, size) draws it.
+// Its ids and classes get the prefix p: Illustrator gives every file the same .st0 and the
+// same ids, and in one document a <style> applies to all the pieces.
+// shortcut: renames only .class and #id in <style> and #id in attributes; enough for Illustrator, Figma, Inkscape exports.
+function nestedSVG(text, p) {
+  const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+  const all = [svg, ...svg.querySelectorAll('*')];
+  const ids = new Set(all.map((e) => e.getAttribute('id')).filter(Boolean));
+  const classes = new Set(all.flatMap((e) => (e.getAttribute('class') || '').split(/\s+/)).filter(Boolean));
+  for (const e of all) {
+    for (const a of [...e.attributes]) {
+      if (a.name === 'id') a.value = p + a.value;
+      else if (a.name === 'class') a.value = a.value.trim().split(/\s+/).map((c) => p + c).join(' ');
+      else a.value = a.value.replace(/#([\w.:-]+)/g, (s, id) => (ids.has(id) ? `#${p}${id}` : s));
+    }
+  }
+  for (const s of svg.querySelectorAll('style')) {
+    s.textContent = s.textContent.replace(/([.#])(-?[_a-zA-Z][\w-]*)/g, (s, k, n) => ((k === '.' ? classes : ids).has(n) ? k + p + n : s));
+  }
+  for (const a of ['x', 'y']) svg.removeAttribute(a);
+  svg.setAttribute('width', BOARD);
+  svg.setAttribute('height', BOARD);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  return new XMLSerializer().serializeToString(svg);
 }
 
 // A copy of the piece in one flat colour, keeping its transparency. Cached per colour.
@@ -168,7 +242,7 @@ function updatePanel() {
   const panel = $('panel');
   panel.innerHTML = layers.length ? '' : '<p class="muted">Nessun livello: carica un kit da «Carica i tuoi pezzi».</p>';
   $('empty').hidden = layers.length > 0;
-  for (const id of ['random', 'png', 'grid']) $(id).disabled = !layers.length;
+  for (const id of ['random', 'png', 'svg', 'grid']) $(id).disabled = !layers.length;
   layers.forEach((layer, i) => {
     const row = document.createElement('div');
     row.className = 'row' + (i === selected ? ' selected' : '');
@@ -212,6 +286,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', (e) => e.target.closest('button')?.blur());
   $('random').onclick = () => randomize();
   $('png').onclick = () => savePNG();
+  $('svg').onclick = () => saveSVG();
   $('grid').onclick = () => saveGrid();
   // Typing a layer name or choosing a kit with the keyboard must not move the pieces.
   for (const id of ['layerName', 'sampleKit']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
